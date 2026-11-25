@@ -1,0 +1,17 @@
+[package]
+name = "vterm-transport"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+vterm-core = { path = "../vterm-core", default-features = false }
+tokio = { workspace = true }
+bytes = { workspace = true }
+uuid = { workspace = true }
+thiserror = { workspace = true }
+tempfile = { workspace = true }
+
+[dev-dependencies]
+vterm-common = { workspace = true }
