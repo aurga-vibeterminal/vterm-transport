@@ -111,6 +111,28 @@ pub fn encode_message(message: Message) -> Result<EncodedMessage> {
                 OutboundBody::from_vec(body),
             )
         }
+        Message::ScreenComputerUseResult {
+            request_id,
+            server_id,
+            mut result,
+            error,
+            ..
+        } => {
+            let image_data = result
+                .as_mut()
+                .map(|response| response.take_image_data())
+                .unwrap_or_default();
+            (
+                Message::ScreenComputerUseResult {
+                    request_id,
+                    server_id,
+                    result,
+                    error,
+                    image_data: ByteData::default(),
+                },
+                OutboundBody::from_vec(image_data),
+            )
+        }
         // Bulk messages whose metadata carries no raw-bytes field (e.g.
         // DownloadResult) flow through the fallback arm with an empty body;
         // senders that stream a file off disk overwrite `body` afterwards.
@@ -187,6 +209,24 @@ pub async fn decode_received_message(received: ReceivedMessage) -> Result<Messag
         Message::PathContentList { items, .. } if items.is_empty() && !body.is_empty() => {
             Message::from_transport_binary(&body)
                 .map_err(|error| TransportError::Message(error.to_string()))
+        }
+        Message::ScreenComputerUseResult {
+            request_id,
+            server_id,
+            mut result,
+            error,
+            image_data,
+        } if image_data.is_empty() => {
+            if let Some(response) = &mut result {
+                response.restore_image_data(body);
+            }
+            Ok(Message::ScreenComputerUseResult {
+                request_id,
+                server_id,
+                result,
+                error,
+                image_data: ByteData::default(),
+            })
         }
         metadata if body.is_empty() => Ok(metadata),
         _ => Err(TransportError::Message(
@@ -277,6 +317,53 @@ mod tests {
             restored,
             Message::PathContentList { path, items, .. }
                 if path == "C:\\work" && items == vec![modified, ignored]
+        ));
+    }
+
+    #[tokio::test]
+    async fn computer_use_screenshot_uses_binary_body() {
+        let snapshot = vterm_common::computer_use::Snapshot {
+            observation: vterm_common::computer_use::Observation {
+                protocol: vterm_common::computer_use::PROTOCOL.into(),
+                session_id: "s".into(),
+                observation_id: "o".into(),
+                source: "main".into(),
+                captured_at_unix_ms: 1,
+                native_width: 1,
+                native_height: 1,
+                image_width: 1,
+                image_height: 1,
+                orientation: "landscape".into(),
+                mapping_revision: 1,
+                mime_type: "image/png".into(),
+            },
+            data: vec![1, 2, 3, 4],
+        };
+        let encoded = encode_message(Message::ScreenComputerUseResult {
+            request_id: "r".into(),
+            server_id: None,
+            result: Some(vterm_common::computer_use::ComputerUseResponse::Snapshot(snapshot)),
+            error: None,
+            image_data: Default::default(),
+        })
+        .unwrap();
+        let metadata = Message::deserialize(&encoded.metadata).unwrap();
+        let OutboundBody::Bytes(body) = encoded.body else {
+            panic!("screenshot must use a binary body")
+        };
+        assert_eq!(body.as_ref(), &[1, 2, 3, 4]);
+        let restored = decode_received_message(ReceivedMessage {
+            metadata,
+            body: ReceivedBody::Memory(body),
+        })
+        .await
+        .unwrap();
+        assert!(matches!(
+            restored,
+            Message::ScreenComputerUseResult {
+                result: Some(vterm_common::computer_use::ComputerUseResponse::Snapshot(ref snapshot)),
+                ..
+            } if snapshot.data == vec![1, 2, 3, 4]
         ));
     }
 }
