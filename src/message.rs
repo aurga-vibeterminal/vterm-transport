@@ -336,13 +336,16 @@ mod tests {
                 orientation: "landscape".into(),
                 mapping_revision: 1,
                 mime_type: "image/png".into(),
+                cursor: None,
             },
             data: vec![1, 2, 3, 4],
         };
         let encoded = encode_message(Message::ScreenComputerUseResult {
             request_id: "r".into(),
             server_id: None,
-            result: Some(vterm_common::computer_use::ComputerUseResponse::Snapshot(snapshot)),
+            result: Some(vterm_common::computer_use::ComputerUseResponse::Snapshot(
+                snapshot,
+            )),
             error: None,
             image_data: Default::default(),
         })
